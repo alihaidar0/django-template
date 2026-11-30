@@ -11,7 +11,8 @@
 #  Project checks grow with the project and never fail a fresh template:
 #
 #    Tier 1  template     no pyproject.toml   prod-image (scaffolded sample project,
-#                                             itself checked with mypy · pytest · migrations · deploy check)
+#                                             itself checked with mypy · pytest · migrations on the compose
+#                                             file's PostgreSQL · deploy check)
 #    Tier 2  pre-Django   pyproject.toml      pip-audit
 #    Tier 3  Django       manage.py + uv.lock mypy · pytest (PostgreSQL) · check --deploy ·
 #                                             missing migrations · pip-audit · prod-image
@@ -106,7 +107,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           # No uv.lock / pyproject.toml to key a cache on in a fresh template, and
@@ -217,7 +218,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           # No uv.lock / pyproject.toml to key a cache on in a fresh template, and
@@ -251,7 +252,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
       - name: Install dependencies
@@ -265,22 +266,15 @@ jobs:
     if: needs.detect.outputs.tier == '3'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
-    services:
-      # Same image as the dev stack (docker-compose.yml) — bump both together.
-      postgres:
-        image: postgres:18.6-alpine@sha256:77f585114c32fbca283dc835b0596f4e52b51b4c6662d7810b2f4084f60a1873
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: test
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       DJANGO_SETTINGS_MODULE: config.settings.testing
       SECRET_KEY: ci-test-only-not-a-real-secret-key-0123456789abcdef
-      DATABASE_URL: postgres://postgres:postgres@localhost:5432/test
+      # docker-compose.yml reads these three when it starts `db`, so DATABASE_URL
+      # matches whatever defaults the compose file gives them.
+      POSTGRES_USER: django
+      POSTGRES_PASSWORD: django_pass
+      POSTGRES_DB: django_ci
+      DATABASE_URL: postgres://django:django_pass@localhost:5432/django_ci
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
     steps:
       - name: Checkout
@@ -288,11 +282,15 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
       - name: Install dependencies
         run: uv sync --locked
+      # The dev stack's own database service: the tests run on exactly the
+      # PostgreSQL pinned in docker-compose.yml (one pin, bumped by Dependabot).
+      - name: Start PostgreSQL
+        run: docker compose up --detach --wait db
       - name: pytest
         # Exit code 5 = no tests collected yet (brand-new project) — not a failure.
         run: |
@@ -329,7 +327,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
       - name: Install dependencies
@@ -353,7 +351,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           # No uv.lock / pyproject.toml to key a cache on in a fresh template, and
@@ -382,7 +380,7 @@ jobs:
 
       - name: Set up uv
         if: env.TIER == '1'
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           # No uv.lock / pyproject.toml to key a cache on in a fresh template, and
@@ -401,16 +399,29 @@ jobs:
                        mypy ruff django-stubs celery-types flower pip-audit ipython
           bash scripts/init-django.sh
 
+      # The same database service, started the same way, as the pytest job of a
+      # project: a change to the compose file or its PostgreSQL pin is proven here.
+      - name: Start PostgreSQL
+        if: env.TIER == '1'
+        env:
+          POSTGRES_USER: django
+          POSTGRES_PASSWORD: django_pass
+          POSTGRES_DB: django_ci
+        run: docker compose up --detach --wait db
+
       # The generated project must pass the same checks a real project gets.
+      # A new sample has no tests, so `migrate` is what exercises PostgreSQL.
       - name: Check the scaffolded project
         if: env.TIER == '1'
         env:
           SECRET_KEY: ci-scaffold-check-only-not-a-real-secret-key-0123456789
           ALLOWED_HOSTS: localhost
+          DATABASE_URL: postgres://django:django_pass@localhost:5432/django_ci
         run: |
           uv run ruff check . && uv run ruff format --check .
           uv run mypy .
           rc=0; uv run pytest -q || rc=$?; [ "$rc" -eq 0 ] || [ "$rc" -eq 5 ]
+          uv run python manage.py migrate --noinput
           uv run python manage.py makemigrations --check --dry-run
           DJANGO_SETTINGS_MODULE=config.settings.production uv run python manage.py check --deploy
 
@@ -489,7 +500,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true
 

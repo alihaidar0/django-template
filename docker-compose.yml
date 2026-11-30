@@ -7,7 +7,7 @@
 #    app          VS Code attaches here (/workspace = this folder)
 #    celery       worker — waits for manage.py, reloads on code change
 #    celery-beat  scheduler — waits for manage.py and the migrations
-#    db           PostgreSQL 18
+#    db           PostgreSQL 19
 #    redis        cache + Celery broker/result backend
 #    mailpit      catches outgoing email (UI :8025, SMTP :1025)
 #
@@ -116,14 +116,14 @@ services:
     command: bash scripts/start-beat.sh
 
   db:
-    image: postgres:18.6-alpine@sha256:10a5c69a83035ab5239f5620d708520e8b28f5aa1f2b20143e6024532edadfb5
+    image: postgres:19.0-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-django}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-django_pass}
       POSTGRES_DB: ${POSTGRES_DB:-django_dev}
     volumes:
-      # PostgreSQL 18+ keeps data in /var/lib/postgresql/18/docker, so the volume
+      # PostgreSQL 18+ keeps data in /var/lib/postgresql/<major>/docker, so the volume
       # is mounted one level up. Mounting .../data (the pre-18 path) would leave
       # the real data in an anonymous volume that `docker compose down` discards.
       - postgres-data:/var/lib/postgresql
@@ -137,7 +137,7 @@ services:
       start_period: 10s
 
   redis:
-    image: redis:8.10.2-alpine@sha256:9f8d2d789b9a1d1e3f283f979aa9cbf393373806472e1ccd460e2f9c869b833b
+    image: redis:8.10.3-alpine@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3
     restart: unless-stopped
     command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
     volumes:
@@ -151,7 +151,7 @@ services:
       retries: 10
 
   mailpit:
-    image: axllent/mailpit:v1.33.1@sha256:aef2aacc11f075ec0fb6874275ee4a421e688e11a96ebb296134d1735c7761ce
+    image: axllent/mailpit:v1.34.0@sha256:23a2ef85bc50853ab3093645d1d64679afd8887e89da5e48a88940c172591a4e
     restart: unless-stopped
     ports:
       - "127.0.0.1:8025:8025"   # web UI

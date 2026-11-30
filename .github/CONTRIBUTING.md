@@ -95,9 +95,9 @@ setting is listed in [`docs/github-setup.md`](../docs/github-setup.md).
 
 | Tier | Detected by | Jobs that run |
 | --- | --- | --- |
-| 1 · template | no `pyproject.toml` | `pre-commit` · `Production image` (scaffolds a sample project with the documented steps, checks it with ruff · mypy strict · pytest · migrations · deploy check, then builds it and probes `/healthz` + the CSP header) |
+| 1 · template | no `pyproject.toml` | `pre-commit` · `Production image` (scaffolds a sample project with the documented steps, checks it with ruff · mypy strict · pytest · migrations on the compose file's PostgreSQL · deploy check, then builds it and probes `/healthz` + the CSP header) |
 | 2 · pre-Django | `pyproject.toml` | `pre-commit` · `pip-audit` |
-| 3 · Django | `manage.py` + `uv.lock` | `pre-commit` · `mypy` · `pytest` (PostgreSQL 18 service) · `Django deploy check` (+ missing migrations) · `pip-audit` · `Production image` (with a Trivy report) |
+| 3 · Django | `manage.py` + `uv.lock` | `pre-commit` · `mypy` · `pytest` (on the compose file's `db` service) · `Django deploy check` (+ missing migrations) · `pip-audit` · `Production image` (with a Trivy report) |
 
 The `CI passed` gate job passes when every applicable job passed — skipped
 jobs are simply not applicable at the current tier.
@@ -188,7 +188,7 @@ cooldown**:
 | Ecosystem | Scans |
 | --- | --- |
 | `github-actions` | workflow action SHAs (incl. the reusable builder) |
-| `docker` | `docker/Dockerfile.prod` — python base (patch updates only: a new minor is moved to with `scripts/set-python.sh`) + uv (tag + digest) |
+| `docker` | `docker/Dockerfile.prod` — python base (patch updates only: a new minor is moved to with `scripts/set-python.sh`) + uv (`astral/uv`); tag + digest, both from Docker Hub |
 | `docker-compose` | `docker-compose.yml` — postgres, redis, mailpit **and the dev image**; `tools/api-tools/docker-compose.yml` — oasdiff and Spectral (a separate entry and group; merge stable tags only) once `scripts/pin-image.sh` pinned it (tag + digest) |
 | `pre-commit` | `.pre-commit-config.yaml` hook revs |
 | `pip` | `tools/ci/requirements.txt` — the CLIs CI runs with `uvx` (pre-commit, pip-audit) |
