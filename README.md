@@ -39,7 +39,7 @@ per project in six commands after the container starts.
   environment is the shared image
   [`alihaidar199527/django-devcontainer`](https://hub.docker.com/r/alihaidar199527/django-devcontainer)
   — **pulled, never built** on your machine.
-- **Full stack pre-wired:** PostgreSQL 18, Redis 8, Celery worker + Beat, Mailpit.
+- **Full stack pre-wired:** PostgreSQL 19, Redis 8, Celery worker + Beat, Mailpit.
 - **Git hooks** (pre-commit: Conventional Commits, branch guards, and the Lint workflow's checks) — each tool
   runs from pre-commit's own cache, so nothing extra is installed in the container.
 - **Protected branches:** topic branch → pull request → `develop` → pull request → `main`.
@@ -232,7 +232,7 @@ mypy .                                  # Success: no issues found
 pre-commit run --all-files              # every hook Passed
 
 # Services
-psql "$DATABASE_URL" -c "select version();"   # PostgreSQL 18
+psql "$DATABASE_URL" -c "select version();"   # PostgreSQL 19
 redis-cli -h redis ping                 # PONG
 celery -A config inspect ping           # pong from the worker (it starts a few seconds after the project exists)
 python manage.py sendtestemail you@example.com   # the message appears in Mailpit: http://localhost:8025
@@ -741,9 +741,9 @@ Hook versions are bumped weekly by Dependabot. Run all hooks with
 
 | Tier | When | Runs |
 | --- | --- | --- |
-| 1 · template | no `pyproject.toml` | a sample project scaffolded with the quickstart steps, checked (ruff · mypy strict · pytest · migrations · deploy check) and served from the production image |
+| 1 · template | no `pyproject.toml` | a sample project scaffolded with the quickstart steps, checked (ruff · mypy strict · pytest · migrations on the compose file's PostgreSQL · deploy check) and served from the production image |
 | 2 · pre-Django | `pyproject.toml` | pip-audit |
-| 3 · Django | `manage.py` + `uv.lock` | mypy · pytest (PostgreSQL 18) · `check --deploy` · missing-migrations check · pip-audit · production image build + smoke test (`/healthz`, CSP header) + Trivy report |
+| 3 · Django | `manage.py` + `uv.lock` | mypy · pytest (on the compose file's PostgreSQL) · `check --deploy` · missing-migrations check · pip-audit · production image build + smoke test (`/healthz`, CSP header) + Trivy report |
 
 The single **CI passed** gate job is the required check; jobs skipped by design
 simply don't apply to the current tier.
@@ -829,7 +829,7 @@ Weekly (Monday 09:00 UTC), grouped, 7-day cooldown, every pull request into
 | Ecosystem | Scans |
 | --- | --- |
 | `github-actions` | workflow action SHAs (incl. the reusable builder) |
-| `docker` | `docker/Dockerfile.prod` — python base (**patch updates only**, see [section 8](#8-versions-the-template-follows-the-newest-projects-freeze)) + uv (tag + digest) |
+| `docker` | `docker/Dockerfile.prod` — python base (**patch updates only**, see [section 8](#8-versions-the-template-follows-the-newest-projects-freeze)) + uv (`astral/uv`); tag + digest, both from Docker Hub |
 | `docker-compose` | `docker-compose.yml` — postgres, redis, mailpit **and the dev image**; `tools/api-tools/docker-compose.yml` — the oasdiff and Spectral images once `scripts/pin-image.sh` pinned it (tag + digest) |
 | `pre-commit` | `.pre-commit-config.yaml` hook revs |
 | `pip` | `tools/ci/requirements.txt` — the CLIs CI runs with `uvx` (pre-commit, pip-audit) |
@@ -870,7 +870,7 @@ minor (the weekly *Image contract* run flags a Python minor that
 `docker/Dockerfile.prod` and `ci.yml` do not share).
 
 **What the dev image provides:** `uv`/`uvx`, `pre-commit`, `watchfiles`, `git`,
-`gh`, `ssh`, `psql` 18 and `pg_dump`, `redis-cli`, GNU gettext
+`gh`, `ssh`, `psql` 19 and `pg_dump`, `redis-cli`, GNU gettext
 (`makemessages`/`compilemessages`), `jq`, `vim`/`nano`, plus the libpq headers
 and a C toolchain for building wheels. Project tools (ruff, mypy, Celery,
 Flower, IPython) come from your `uv.lock`; run anything else ad hoc with
@@ -912,7 +912,7 @@ digest-pinned. Configuration: every value has a working default in
 | Django | <http://localhost:8000> | `pmr` → `runserver 0.0.0.0:8000` |
 | Mailpit | <http://localhost:8025> (SMTP `1025`) | catches every outgoing email |
 | Flower | <http://localhost:5556> | `celery -A config flower --port=5555` → Celery monitor (host port 5556: the Android emulator's adb uses 5555) |
-| PostgreSQL 18 | `localhost:5432` | database (`django` / `django_pass` / `django_dev`) |
+| PostgreSQL 19 | `localhost:5432` | database (`django` / `django_pass` / `django_dev`) |
 | Redis 8 | `localhost:6379` | cache, Celery broker + results |
 | debugpy | `localhost:5678` | VS Code *Django: Attach Debugger* |
 
@@ -1066,6 +1066,44 @@ and `scripts/entrypoint.dev.sh` deleted.
 The volume now mounts at `/var/lib/postgresql` (PostgreSQL 18 layout). Old dev
 databases lived in an anonymous volume and are not carried over — re-run
 `python manage.py migrate` (and reload fixtures) after `docker compose down -v`.
+
+### `db` does not start after moving to PostgreSQL 19
+
+A new PostgreSQL major cannot read the data directory of the old one, so the `db`
+service exits with *"there appears to be PostgreSQL data in …/18/docker"*.
+Nothing is deleted. Run these commands on your machine, from the project folder,
+with the dev container closed.
+
+To keep the data, dump it **while the `image:` line of `db` still names
+PostgreSQL 18** (if you already took the new line, put the old one back for this
+step). Skip this block when the data is disposable.
+
+```bash
+docker compose up -d --wait db
+docker compose exec db pg_dump -U django -d django_dev -Fc -f /tmp/dev.dump
+docker compose cp db:/tmp/dev.dump ./dev.dump
+```
+
+Remove the old volume:
+
+```bash
+docker compose down                              # stops the stack, keeps the volumes
+docker volume ls --filter name=postgres-data     # shows <project>_postgres-data
+docker volume rm <project>_postgres-data
+```
+
+Set the `image:` line to PostgreSQL 19. To restore the dump:
+
+```bash
+docker compose up -d --wait db
+docker compose cp ./dev.dump db:/tmp/dev.dump
+docker compose exec db pg_restore -U django -d django_dev --no-owner /tmp/dev.dump
+```
+
+Without a dump, start the dev container and run `python manage.py migrate`.
+Delete `dev.dump` afterwards and never commit it. Use your own user and database
+names if `.env` overrides them. A database outside the compose file follows its
+host's upgrade procedure.
 
 ---
 

@@ -4,8 +4,8 @@
 #
 #  Compares the template with the published sources of django-devcontainer
 #  (no image pull needed). Checked:
-#    * the PostgreSQL major: the image's client must equal the compose server
-#      and the CI service container (pg_dump refuses a newer server),
+#    * the PostgreSQL major: the image's client must equal the compose server,
+#      which CI's test job starts too (pg_dump refuses a newer server),
 #    * the Python minor: image, production Dockerfile and CI must agree,
 #    * the dev image the compose file pulls (and that its python-X.Y tag matches),
 #    * every `pm*` shell alias the template mentions exists in the image,
@@ -27,12 +27,9 @@ aliases_script="$(curl -fsSL --retry 3 "${base}/scripts/shell_setup.sh")"
 # ── PostgreSQL ───────────────────────────────────────────────
 image_pg="$(grep -oE '^ARG PG_MAJOR=[0-9]+' <<< "${dockerfile}" | head -1 | cut -d= -f2 || true)"
 compose_pg="$(grep -oE '^[[:space:]]*image:[[:space:]]*postgres:[0-9]+' docker-compose.yml | head -1 | grep -oE '[0-9]+$' || true)"
-ci_pg="$(grep -oE '^[[:space:]]*image:[[:space:]]*postgres:[0-9]+' .github/workflows/ci.yml | head -1 | grep -oE '[0-9]+$' || true)"
 [ -n "${image_pg}" ] || fail "Could not read PG_MAJOR from the image's Dockerfile.dev."
 [ "${compose_pg}" = "${image_pg}" ] \
   || fail "docker-compose.yml runs PostgreSQL ${compose_pg:-<none>} but the image's client is ${image_pg}."
-[ "${ci_pg}" = "${image_pg}" ] \
-  || fail "ci.yml runs PostgreSQL ${ci_pg:-<none>} but the image's client is ${image_pg}."
 
 # ── Python ───────────────────────────────────────────────────
 image_py="$(grep -oE '^FROM python:[0-9]+\.[0-9]+' <<< "${dockerfile}" | head -1 | cut -d: -f2 || true)"
@@ -45,8 +42,8 @@ ci_py="$(grep -oE 'PYTHON_VERSION:[[:space:]]*"[0-9]+\.[0-9]+' .github/workflows
   || fail "ci.yml PYTHON_VERSION is ${ci_py:-<none>} but the dev image runs ${image_py}."
 
 # ── uv (informational) ───────────────────────────────────────
-image_uv="$(grep -oE '^FROM ghcr.io/astral-sh/uv:[0-9]+\.[0-9]+\.[0-9]+' <<< "${dockerfile}" | head -1 | grep -oE '[0-9.]+$' || true)"
-prod_uv="$(grep -oE '^FROM ghcr.io/astral-sh/uv:[0-9]+\.[0-9]+\.[0-9]+' docker/Dockerfile.prod | head -1 | grep -oE '[0-9.]+$' || true)"
+image_uv="$(grep -oE '^FROM astral/uv:[0-9]+\.[0-9]+\.[0-9]+' <<< "${dockerfile}" | head -1 | grep -oE '[0-9.]+$' || true)"
+prod_uv="$(grep -oE '^FROM astral/uv:[0-9]+\.[0-9]+\.[0-9]+' docker/Dockerfile.prod | head -1 | grep -oE '[0-9.]+$' || true)"
 if [ -n "${image_uv}" ] && [ -n "${prod_uv}" ] && [ "${image_uv}" != "${prod_uv}" ]; then
   warn "uv differs: dev image ${image_uv}, docker/Dockerfile.prod ${prod_uv} (a Dependabot pull request is probably pending)."
 fi

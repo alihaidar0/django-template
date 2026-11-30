@@ -3,7 +3,8 @@
 # Every pinned version in this repo is covered by one ecosystem below:
 #   github-actions  .github/workflows/* — action SHA pins + "# vX.Y.Z" comments,
 #                   including the reusable docker/github-builder workflow
-#   docker          docker/Dockerfile.prod — FROM lines (python base + uv), tag + digest
+#   docker          docker/Dockerfile.prod — FROM lines (python base + uv), tag + digest;
+#                   both from Docker Hub, the one registry Dependabot can date (cooldown)
 #   docker-compose  docker-compose.yml — postgres, redis, mailpit (tag + digest) AND
 #                   the dev image: once `bash scripts/pin-image.sh` pinned it to
 #                   python-X.Y.Z.R@sha256:…, new image builds arrive as PRs
