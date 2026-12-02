@@ -8,16 +8,23 @@
 #
 #    hadolint        docker/Dockerfile.prod (config: .hadolint.yaml)
 #    ShellCheck      scripts/*.sh and .github/scripts/*.sh (preinstalled on the runner)
-#    actionlint      .github/workflows/* (config: .github/actionlint.yaml)
-#    zizmor          GitHub Actions security audit (injection, permissions, pinning)
-#
-#    actionlint and zizmor run at the version of their git hook, set with each
-#    action's `version:` input: without it the actions download the newest
-#    release, which can fail this job on a day nothing here changed.
-#    .github/scripts/check-tool-pins.sh compares the two on every CI run.
+#    zizmor          GitHub Actions security audit (injection, permissions, pinning),
+#                    including the online audits (config: .github/zizmor.yml)
 #    compose config  docker-compose.yml is valid and interpolates
 #    cspell          docs, configs, scripts — not Python (config: cspell.json)
 #    markdownlint    every Markdown file (config: .markdownlint-cli2.jsonc)
+#
+#  No actionlint step here: the `pre-commit` job of ci.yml runs its git hook on
+#  every pull request and every weekly run (config: .github/actionlint.yaml),
+#  so the hook's `rev` in .pre-commit-config.yaml is the one place its version
+#  is set, and Dependabot's pre-commit ecosystem bumps it.
+#
+#  The zizmor action has no `version:` input on purpose: its default, `latest`,
+#  is the release locked inside the action itself (hash-pinned wheels), so the
+#  commit SHA below fixes the zizmor version and Dependabot's github-actions
+#  ecosystem moves both together. The git hook runs its own zizmor offline,
+#  bumped by the pre-commit ecosystem; CI runs both, so neither can hide a
+#  finding and no version needs to be kept equal by hand.
 # ============================================================
 
 name: Lint
@@ -49,17 +56,9 @@ jobs:
       - name: ShellCheck
         run: shellcheck --version | head -2 && shellcheck scripts/*.sh .github/scripts/*.sh
 
-      - name: actionlint
-        uses: raven-actions/actionlint@3d39aea434753780c3b3d4a1a31c854b4dbf49d7 # v2.2.0
-        with:
-          # Same as the actionlint-py hook rev in .pre-commit-config.yaml.
-          version: 1.7.12
-
       - name: zizmor
         uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
-          # Same as the zizmor-pre-commit hook rev in .pre-commit-config.yaml.
-          version: 1.33.1
           inputs: .github/
           persona: regular
           # Fail the job with inline annotations instead of uploading SARIF

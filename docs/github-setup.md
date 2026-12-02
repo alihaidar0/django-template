@@ -75,7 +75,7 @@ a description and these topics: `django`, `python`, `uv`, `docker`,
 | Actions permissions | Allow `<your user>`, and select non-`<your user>`, actions and reusable workflows |
 | Allow actions created by GitHub | On |
 | Allow Marketplace actions by verified creators | Off |
-| Allowed actions (one per line) | `astral-sh/setup-uv@*`, `hadolint/hadolint-action@*`, `raven-actions/actionlint@*`, `zizmorcore/zizmor-action@*`, `streetsidesoftware/cspell-action@*`, `DavidAnson/markdownlint-cli2-action@*`, `docker/*`, `aws-actions/configure-aws-credentials@*`, `azure/login@*`, `chainguard-dev/setup-chainctl@*` and `google-github-actions/auth@*` (never run here: they sit in optional registry-login steps inside Docker's reusable builder, and GitHub checks every action a called workflow references, so without them `docker.yml` fails at startup even when publishing is off), `aquasecurity/trivy-action@*` and `aquasecurity/setup-trivy@*` (trivy-action calls it internally, so without it every Trivy step is refused at startup), `codecov/codecov-action@*`, `peter-evans/dockerhub-description@*`, `github/codeql-action/*`, `dependabot/fetch-metadata@*` (only if you enable the optional auto-merge) |
+| Allowed actions (one per line) | `astral-sh/setup-uv@*`, `hadolint/hadolint-action@*`, `zizmorcore/zizmor-action@*`, `streetsidesoftware/cspell-action@*`, `DavidAnson/markdownlint-cli2-action@*`, `docker/*`, `aws-actions/configure-aws-credentials@*`, `azure/login@*`, `chainguard-dev/setup-chainctl@*` and `google-github-actions/auth@*` (never run here: they sit in optional registry-login steps inside Docker's reusable builder, and GitHub checks every action a called workflow references, so without them `docker.yml` fails at startup even when publishing is off), `aquasecurity/trivy-action@*` and `aquasecurity/setup-trivy@*` (trivy-action calls it internally, so without it every Trivy step is refused at startup), `codecov/codecov-action@*`, `peter-evans/dockerhub-description@*`, `github/codeql-action/*`, `dependabot/fetch-metadata@*` (only if you enable the optional auto-merge) |
 | Require actions to be pinned to a full-length commit SHA | **On** |
 | Artifact and log retention | 30 days |
 | Fork pull request workflows from outside collaborators | Require approval for all external contributors |
@@ -95,7 +95,8 @@ explicitly:
 | `labels.yml` | `issues: write` | create the labels |
 | `pr-labels.yml` | `pull-requests: write` | add labels from the PR title |
 | `docker.yml` | `id-token: write`, `packages: write`, `security-events: write` | keyless signing; push to ghcr.io (only when `PUBLISH_IMAGE=ghcr`); upload the scan |
-| `ci.yml`, `image-contract.yml` | `issues: write` (one job each) | open or update the issue when a weekly run fails |
+| `ci.yml`, `template-upkeep.yml` | `issues: write` (one job each) | open or update the issue when a weekly run fails |
+| `template-upkeep.yml` | `contents: write` (template only) | commit an update Dependabot cannot make to its own `deps/*` branch |
 
 Workflows run on an explicit runner image (`ubuntu-26.04`) rather than
 `ubuntu-latest`. GitHub moves `ubuntu-latest` on its own schedule, which
@@ -288,7 +289,7 @@ each project that opts in (section 3).
    the rulesets once **CI passed** has run on the first pull request and `main`
    exists (section 5). As soon as the project has code, add **Python** to
    CodeQL (section 4).
-6. `image-contract.yml`, the template release job and the template guard are
+6. `template-upkeep.yml`, the template release job and the template guard are
    inert in a project (they only run where the repository is a template).
    Delete them if you like. The `app-draft` job of `release.yml` keeps two draft
    releases current: the rolling "Staging" draft on every merge into `develop`, and
@@ -360,12 +361,25 @@ In the template repository **Release** publishes a calendar-versioned release
 (`vYYYY.MM.DD`) on a merge into `main`; a promotion that only changes documentation
 produces none.
 
-Once a week **Image contract** (template repository only) compares the
-template with the `django-devcontainer` image: the PostgreSQL and Python
-versions, the image the compose file pulls and the documented shell aliases. A
-red run means one of the two repositories moved on; fix it with a topic branch
-like any other change. A failed scheduled run also opens or updates the issue
-*Weekly image contract check failed*, so it cannot go unnoticed.
+Once a week **Template upkeep** (template repository only) covers what
+Dependabot cannot:
+
+- it compares the template with the `django-devcontainer` image: the PostgreSQL
+  and Python versions, the image the compose file pulls and the documented
+  shell aliases;
+- it makes the updates no Dependabot ecosystem makes, with the same scripts a
+  person would run, and commits each to its own branch: the newest Node.js LTS
+  for the git hooks (`deps/node-x.y.z`) and the Python minor the dev image moved
+  to, once Django lists it (`deps/python-X.Y`). GitHub signs those commits;
+- it reports a newer `ubuntu-latest` runner image and each temporary workaround
+  whose upstream reason is gone.
+
+It does not open the pull requests: one opened with the workflow's token would
+never start CI, so **CI passed** could not report, and *Allow GitHub Actions to
+create and approve pull requests* stays off. A red scheduled run opens or
+updates the issue *Template upkeep needs attention* instead, with one link per
+ready branch: open the pull request in the browser, let CI check it, merge it.
+Anything else it reports is fixed with a topic branch like any other change.
 
 ## 9. Optional: auto-merge Dependabot patch updates (not enabled)
 

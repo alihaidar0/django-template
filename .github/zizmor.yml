@@ -6,6 +6,7 @@ rules:
   # repository. actionlint does not parse it yet and fails the Lint job on it,
   # so the workflows keep the workspace-relative `./` form, which runs on every
   # runner version. Re-enable this rule and switch to `$/` once actionlint
-  # accepts it.
+  # accepts it (the weekly Template upkeep run reports it:
+  # .github/scripts/check-upstream.sh).
   self-repository:
     disable: true

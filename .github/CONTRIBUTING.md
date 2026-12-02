@@ -82,14 +82,14 @@ setting is listed in [`docs/github-setup.md`](../docs/github-setup.md).
 | Workflow | Triggers | What |
 | --- | --- | --- |
 | [`ci.yml`](workflows/ci.yml) → **`CI passed`** (required) | PR → `develop` / `main`; weekly on `develop` (Monday 06:37 UTC) | source branch · Lint · commit messages · pre-commit · template guard · tiered project jobs (below); a failed weekly run opens the issue *Weekly CI run failed* |
-| [`lint.yml`](workflows/lint.yml) | called by `ci.yml`, dispatch | hadolint · ShellCheck · actionlint · zizmor · `docker compose config` · cspell · markdownlint |
+| [`lint.yml`](workflows/lint.yml) | called by `ci.yml`, dispatch | hadolint · ShellCheck · zizmor · `docker compose config` · cspell · markdownlint (actionlint runs as a hook in the `pre-commit` job) |
 | [`pr-labels.yml`](workflows/pr-labels.yml) | PR opened / edited | labels from the Conventional Commit title (drive the release notes) |
 | [`labels.yml`](workflows/labels.yml) | push `develop` / `main` touching labels, PR validation, dispatch | `.github/labels.yml` → GitHub labels (`gh` CLI); removes GitHub's five default labels; a manual run with `prune` removes every label not in the file |
 | [`bootstrap-main.yml`](workflows/bootstrap-main.yml) | push `develop`, dispatch | projects only: creates `main` from `develop` once |
 | [`release.yml`](workflows/release.yml) | push `develop` / `main` | template: publishes `vYYYY.MM.DD` on `main`; project: keeps the draft releases current through [`scripts/release-draft.sh`](../scripts/release-draft.sh): the rolling "Staging" draft on `develop`, the `v<version>` draft on `main`. You publish the latter |
 | [`docker.yml`](workflows/docker.yml) → **Docker** | push `main` (release), tags `v*.*.*`, dispatch | **opt-in** (`PUBLISH_IMAGE`): publish the production image to GHCR or Docker Hub; ends green with a notice when unset or until the project is initialised |
 | [`dockerhub-description.yml`](workflows/dockerhub-description.yml) | push `main` touching `README.md`, dispatch | **opt-in** (`PUBLISH_IMAGE=dockerhub`): README → the image's Docker Hub page |
-| [`image-contract.yml`](workflows/image-contract.yml) | weekly (Monday 07:13 UTC), dispatch | template only: PostgreSQL / Python versions, image reference and shell aliases vs `django-devcontainer`, and the hooks' Node.js pin vs the newest LTS (not required) |
+| [`template-upkeep.yml`](workflows/template-upkeep.yml) | weekly (Monday 07:13 UTC), dispatch | template only, not required — everything Dependabot cannot do: PostgreSQL / Python versions, image reference and shell aliases vs `django-devcontainer`; the newest Node.js LTS and the dev image's Python minor committed to `deps/*` branches ([`prepare-updates.sh`](scripts/prepare-updates.sh)); a newer runner image and workarounds that can go ([`check-upstream.sh`](scripts/check-upstream.sh)); a failure opens the issue *Template upkeep needs attention* with a pull-request link per branch |
 
 ### CI tiers — never fails on a fresh template
 
@@ -144,12 +144,20 @@ Django officially supports, read from the version classifiers Django publishes o
 newest Python released (Django 6.1 lists 3.12–3.15; a newer minor is not used until Django lists it). The dev image
 follows the same rule. Dependabot therefore proposes only Python **patch** updates
 (`3.15.1` → `3.15.2`) for `docker/Dockerfile.prod`; a new minor, or a release candidate of one,
-never arrives as a pull request. When Django adds support for a newer minor and the dev image has
-moved, the weekly *Image contract* run turns red, and you move on purpose with one command:
-`bash scripts/set-python.sh` (it picks the newest minor Django supports, resolves the image tag
-and digest, and updates `docker/Dockerfile.prod`, `ci.yml` and the README badge; `--check`
-shows the change without making it). It refuses a minor that Django does not list. The generated
-project's mypy uses the interpreter it runs in, so no version is written into `pyproject.toml`.
+never arrives as a pull request. The `FROM python` line of `docker/Dockerfile.prod` is the one place the
+minor is set: the `detect` job of `ci.yml` reads it (output `python`) for every job that installs Python, so a
+move never edits a workflow file. A move is one command, `bash scripts/set-python.sh` (it picks the newest minor
+Django supports, resolves the image tag and digest, and updates `docker/Dockerfile.prod` and the README badge;
+`--check` shows the change without making it); it refuses a minor that Django does not list.
+
+- **Template:** the weekly *Template upkeep* run makes that move itself once the dev image is on the new minor
+  and Django lists it, and commits it to a `deps/python-X.Y` branch; you open the pull request from the link in
+  its issue.
+- **Project:** CI warns ([`check-pin-drift.sh`](scripts/check-pin-drift.sh)) when the pinned dev image runs
+  another minor than `docker/Dockerfile.prod`, which happens after merging a Dependabot pull request for a new
+  image; run the script then.
+
+The generated project's mypy uses the interpreter it runs in, so no version is written into `pyproject.toml`.
 
 ### Node.js version (git hooks only)
 
@@ -161,11 +169,25 @@ for that line, so [`check-node-pin.sh`](scripts/check-node-pin.sh) watches it ag
 
 - every CI run warns when the pin is not a published LTS release, or its release line is end-of-life or less than
   90 days from it (a warning, never a failure);
-- the weekly *Image contract* run (template) fails when a newer LTS exists.
+- in the template, the weekly *Template upkeep* run moves the pin to each new LTS release
+  (`check-node-pin.sh --update`) and commits it to a `deps/node-x.y.z` branch; the pull request's CI runs the
+  cspell and markdownlint hooks on that Node.js, so a release the hooks do not support fails there.
 
-To bump: take the newest LTS `x.y.z` from <https://nodejs.org/en/download>, edit the one line, run
-`pre-commit run --all-files`, and commit it as `chore(deps)`. Check that the hooks still support that Node.js
-version first (the engines of cspell and markdownlint-cli2).
+To bump it in a project: `bash .github/scripts/check-node-pin.sh --update` (it writes the newest LTS release, its
+codename and end-of-life date), run `pre-commit run --all-files`, and commit it as `chore(deps)`.
+
+### Workarounds and the runner image
+
+A few lines exist only because an upstream tool lags behind; each has a probe in
+[`check-upstream.sh`](scripts/check-upstream.sh), so the weekly *Template upkeep* run turns red the week it can go:
+
+| Workaround | Waits for | When the probe says it can go |
+| --- | --- | --- |
+| `ubuntu-26.04` labels in `.github/actionlint.yaml` | actionlint (the hook's rev) to know the runners | delete the `self-hosted-runner` block |
+| `self-repository` disabled in `.github/zizmor.yml` | actionlint to accept `uses: $/…` | switch `uses: ./.github/workflows/lint.yml` to `$/…`, delete the rule |
+| `django >=6.1` ignored in the commented `uv` block of `dependabot.yml`; the `django>=6.0` hint in `init-django.sh` | django-celery-beat to allow Django 6.1 | delete the ignore, raise the hint |
+
+The same run reports when GitHub's `ubuntu-latest` is a newer image than the `runs-on:` lines use.
 
 ### Workflow hardening (keep it when editing)
 
@@ -221,11 +243,12 @@ What the hooks do not cover:
 - `docker compose config` stays CI-only: the dev container has no Docker (run it from a machine with Docker, below).
 - zizmor runs with `--offline` locally, because its online audits need a GitHub token, so CI can report more than
   the hook.
-- actionlint and zizmor run at the hooks' versions in the Lint workflow too: [`check-tool-pins.sh`](scripts/check-tool-pins.sh)
-  warns in CI and fails the weekly *Image contract* run (template) when they differ, so bump `version:` in
-  `lint.yml` in the same pull request as a Dependabot hook bump. hadolint, cspell and markdownlint are bundled
-  with their pinned actions, so those versions can differ
-  slightly. The Lint workflow stays the gate.
+- actionlint runs in CI as the same hook (the `pre-commit` job), so the hook's `rev` is the only place its version
+  is set. zizmor, hadolint, cspell and markdownlint also run in the Lint workflow through their pinned actions, each
+  bundling its own release (the zizmor action has no `version:` input: its commit SHA fixes the release), so those
+  versions can differ slightly from the hooks. Dependabot bumps the hooks (`pre-commit`) and the actions
+  (`github-actions`) separately and CI runs both, so no version needs to be edited by hand. The Lint workflow stays
+  the gate.
 - pre-commit refuses to run when `.pre-commit-config.yaml` has unstaged changes ("Your pre-commit configuration is
   unstaged"): commit a change to that file first.
 

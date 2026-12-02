@@ -5,8 +5,9 @@
 #  protection is the aggregate job "CI passed" at the bottom of this file.
 #
 #  Repository checks (every tier): source branch, lint (hadolint · ShellCheck ·
-#  actionlint · zizmor · compose · cspell · markdownlint — lint.yml), commit
-#  messages, pre-commit (ruff lint + format, file hygiene), template guard.
+#  zizmor · compose · cspell · markdownlint — lint.yml), commit messages,
+#  pre-commit (the git hooks: ruff lint + format, file hygiene, actionlint, …),
+#  template guard.
 #
 #  Project checks grow with the project and never fail a fresh template:
 #
@@ -57,8 +58,10 @@ concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
+# The Python minor is not repeated here: the `detect` job reads it from the
+# python base image of docker/Dockerfile.prod (its `python` output), the one
+# place it is set (scripts/set-python.sh moves it).
 env:
-  PYTHON_VERSION: "3.15"
   UV_PYTHON_DOWNLOADS: automatic
 
 jobs:
@@ -96,6 +99,7 @@ jobs:
   # the hooks (web editor, other machines). Same hook, same config.
   commits:
     name: Commit messages
+    needs: detect
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-26.04
     timeout-minutes: 10
@@ -109,7 +113,7 @@ jobs:
       - name: Set up uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          python-version: ${{ env.PYTHON_VERSION }}
+          python-version: ${{ needs.detect.outputs.python }}
           # No uv.lock / pyproject.toml to key a cache on in a fresh template, and
           # this job installs nothing worth caching (setup-uv would warn otherwise).
           enable-cache: false
@@ -164,6 +168,7 @@ jobs:
       tier: ${{ steps.state.outputs.tier }}
       locked: ${{ steps.state.outputs.locked }}
       api: ${{ steps.state.outputs.api }}
+      python: ${{ steps.state.outputs.python }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -188,10 +193,17 @@ jobs:
           # The API-contract jobs switch on by themselves once a project commits
           # openapi/schema.yaml (bash scripts/schema.sh generate).
           api=false; [ -f openapi/schema.yaml ] && api=true
+          # The Python minor of the production image is the one CI runs.
+          python="$(grep -oE '^FROM python:[0-9]+\.[0-9]+' docker/Dockerfile.prod | head -1 | cut -d: -f2 || true)"
+          if [ -z "$python" ]; then
+            echo "::error::Could not read the Python minor from the 'FROM python:X.Y…' line of docker/Dockerfile.prod."
+            exit 1
+          fi
           {
             echo "tier=$tier"
             echo "locked=$locked"
             echo "api=$api"
+            echo "python=$python"
           } >> "$GITHUB_OUTPUT"
           echo "### Tier ${tier}: ${label}" >> "$GITHUB_STEP_SUMMARY"
 
@@ -203,8 +215,9 @@ jobs:
           # Nudge (never fail) when the hooks' Node.js pin is gone, not an LTS or nearing end-of-life.
           bash .github/scripts/check-node-pin.sh
 
-          # Nudge (never fail) when lint.yml runs another actionlint or zizmor than the git hooks.
-          bash .github/scripts/check-tool-pins.sh
+          # Nudge (never fail) when a project's pins drifted apart (dev image vs production
+          # Python minor; the ruff hook vs ruff in uv.lock).
+          bash .github/scripts/check-pin-drift.sh
 
   pre-commit:
     name: pre-commit
@@ -220,7 +233,7 @@ jobs:
       - name: Set up uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          python-version: ${{ env.PYTHON_VERSION }}
+          python-version: ${{ needs.detect.outputs.python }}
           # No uv.lock / pyproject.toml to key a cache on in a fresh template, and
           # this job installs nothing worth caching (setup-uv would warn otherwise).
           enable-cache: false
@@ -232,7 +245,8 @@ jobs:
           key: pre-commit-${{ runner.os }}-${{ hashFiles('.pre-commit-config.yaml') }}
 
       # Same hooks as the local git hooks: ruff (lint + format), django-upgrade,
-      # file hygiene. One source of truth for code style.
+      # file hygiene, actionlint, … One source of truth for code style and for
+      # the version of every hook (the `rev` lines of .pre-commit-config.yaml).
       # no-commit-to-branch and the pre-push guard are local safety nets (CI
       # runs on develop/main refs on dispatch), so they are skipped here.
       - name: Run all hooks
@@ -353,7 +367,7 @@ jobs:
       - name: Set up uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          python-version: ${{ env.PYTHON_VERSION }}
+          python-version: ${{ needs.detect.outputs.python }}
           # No uv.lock / pyproject.toml to key a cache on in a fresh template, and
           # this job installs nothing worth caching (setup-uv would warn otherwise).
           enable-cache: false
@@ -382,7 +396,7 @@ jobs:
         if: env.TIER == '1'
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
-          python-version: ${{ env.PYTHON_VERSION }}
+          python-version: ${{ needs.detect.outputs.python }}
           # No uv.lock / pyproject.toml to key a cache on in a fresh template, and
           # this job installs nothing worth caching (setup-uv would warn otherwise).
           enable-cache: false

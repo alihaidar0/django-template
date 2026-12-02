@@ -55,7 +55,8 @@ updates:
     # supports (see scripts/set-python.sh), not the newest Python released. Patch
     # updates (3.15.1 -> 3.15.2) arrive here; a new minor, and any release
     # candidate of one, is ignored and moved to on purpose with
-    # `bash scripts/set-python.sh`.
+    # `bash scripts/set-python.sh` (in the template, the weekly Template
+    # upkeep run prepares that move on a deps/python-X.Y branch).
     ignore:
       - dependency-name: "python"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
@@ -83,8 +84,8 @@ updates:
     labels: ["dependencies", "docker"]
     # The dev image is followed to every newer build, minor and major included
     # (a new Python minor arrives as its own PR). Read the image's release notes
-    # before merging one: the weekly Image contract run flags a Python minor
-    # that Dockerfile.prod and ci.yml do not share.
+    # before merging one: CI then warns until docker/Dockerfile.prod is on the
+    # same minor (`bash scripts/set-python.sh X.Y`).
     groups:
       # Patch/minor together; a new PostgreSQL or Redis major arrives alone
       # (a Postgres major needs a dump/restore of the dev volume).
@@ -165,7 +166,8 @@ updates:
   #     - dependency-type: "all"
   #   # django-celery-beat (2.9.0, the newest) requires Django<6.1, so a Django 6.1 update cannot
   #   # resolve and fails the whole grouped update. Remove this entry when django-celery-beat
-  #   # supports Django 6.1 (pyproject.toml and uv.lock stay on 6.0.x until then).
+  #   # supports Django 6.1 (pyproject.toml and uv.lock stay on 6.0.x until then); the
+  #   # template's weekly Template upkeep run reports when it does.
   #   ignore:
   #     - dependency-name: "django"
   #       versions: [">=6.1"]

@@ -357,7 +357,7 @@ a description and these topics: `django`, `python`, `uv`, `docker`,
 | Actions permissions | Allow `<your user>`, and select non-`<your user>`, actions and reusable workflows |
 | Allow actions created by GitHub | On |
 | Allow Marketplace actions by verified creators | Off |
-| Allowed actions (one per line) | `astral-sh/setup-uv@*`, `hadolint/hadolint-action@*`, `raven-actions/actionlint@*`, `zizmorcore/zizmor-action@*`, `streetsidesoftware/cspell-action@*`, `DavidAnson/markdownlint-cli2-action@*`, `docker/*`, `aws-actions/configure-aws-credentials@*`, `azure/login@*`, `chainguard-dev/setup-chainctl@*` and `google-github-actions/auth@*` (never run here: they sit in optional registry-login steps inside Docker's reusable builder, and GitHub checks every action a called workflow references, so without them `docker.yml` fails at startup even when publishing is off), `aquasecurity/trivy-action@*` and `aquasecurity/setup-trivy@*` (trivy-action calls it internally, so without it every Trivy step is refused at startup), `codecov/codecov-action@*`, `peter-evans/dockerhub-description@*`, `github/codeql-action/*`, `dependabot/fetch-metadata@*` (only if you enable the optional auto-merge) |
+| Allowed actions (one per line) | `astral-sh/setup-uv@*`, `hadolint/hadolint-action@*`, `zizmorcore/zizmor-action@*`, `streetsidesoftware/cspell-action@*`, `DavidAnson/markdownlint-cli2-action@*`, `docker/*`, `aws-actions/configure-aws-credentials@*`, `azure/login@*`, `chainguard-dev/setup-chainctl@*` and `google-github-actions/auth@*` (never run here: they sit in optional registry-login steps inside Docker's reusable builder, and GitHub checks every action a called workflow references, so without them `docker.yml` fails at startup even when publishing is off), `aquasecurity/trivy-action@*` and `aquasecurity/setup-trivy@*` (trivy-action calls it internally, so without it every Trivy step is refused at startup), `codecov/codecov-action@*`, `peter-evans/dockerhub-description@*`, `github/codeql-action/*`, `dependabot/fetch-metadata@*` (only if you enable the optional auto-merge) |
 | Require actions to be pinned to a full-length commit SHA | **On** |
 | Artifact and log retention | 30 days |
 | Fork pull request workflows from outside collaborators | Require approval for all external contributors |
@@ -377,12 +377,14 @@ explicitly:
 | `labels.yml` | `issues: write` | create the labels |
 | `pr-labels.yml` | `pull-requests: write` | add labels from the PR title |
 | `docker.yml` | `id-token: write`, `security-events: write` | keyless signing; upload the scan |
-| `ci.yml`, `image-contract.yml` | `issues: write` (one job each) | open or update the issue when a weekly run fails |
+| `ci.yml`, `template-upkeep.yml` | `issues: write` (one job each) | open or update the issue when a weekly run fails |
+| `template-upkeep.yml` | `contents: write` (template only) | commit an update Dependabot cannot make to its own `deps/*` branch |
 
 Workflows run on an explicit runner image (`ubuntu-26.04`) rather than
 `ubuntu-latest`. GitHub moves `ubuntu-latest` on its own schedule, which
 changes the toolchain under every job at once; moving to a newer image is a
-deliberate edit of the `runs-on:` lines once the build has been verified.
+deliberate edit of the `runs-on:` lines once the build has been verified (the
+template's weekly *Template upkeep* run reports when `ubuntu-latest` has moved).
 
 #### Settings → Secrets and variables, and Environments
 
@@ -728,14 +730,14 @@ Hook versions are bumped weekly by Dependabot. Run all hooks with
 | Workflow | Runs on | What |
 | --- | --- | --- |
 | `ci.yml` → **CI passed** (required) | pull requests into `develop` and `main`; weekly on `develop` (Monday 06:37 UTC) | source branch · Lint · commit messages · pre-commit · template guard · tiered project jobs; a failed weekly run opens the issue *Weekly CI run failed* |
-| `lint.yml` | called by `ci.yml` | hadolint · ShellCheck · actionlint · zizmor · `docker compose config` · cspell · markdownlint |
+| `lint.yml` | called by `ci.yml` | hadolint · ShellCheck · zizmor · `docker compose config` · cspell · markdownlint (actionlint runs as a hook in the `pre-commit` job) |
 | `pr-labels.yml` | pull request opened/edited | labels from the Conventional Commit title |
 | `labels.yml` | push to `develop`/`main` touching `labels.yml` | labels as code (`gh`); removes GitHub's five default labels; a manual run with `prune` removes every label not in the file |
 | `bootstrap-main.yml` | push to `develop` (projects) | creates `main` once |
 | `docker.yml` | push to `main`, tags, dispatch | **opt-in** (`PUBLISH_IMAGE`): publishes + scans the production image |
 | `release.yml` | push to `main` and `develop` | template: calendar release on `main`; project: draft releases (`Staging` on `develop`, `v<version>` on `main`) with generated notes |
 | `dockerhub-description.yml` | push to `main` touching `README.md` | **opt-in** (`PUBLISH_IMAGE=dockerhub`): README → Docker Hub |
-| `image-contract.yml` | weekly, Monday 07:13 UTC (template only) | template vs dev image: PostgreSQL, Python, image, aliases; the hooks' Node.js pin vs the newest LTS; a failure opens an issue |
+| `template-upkeep.yml` | weekly, Monday 07:13 UTC (template only) | what Dependabot cannot do: template vs dev image (PostgreSQL, Python, image, aliases); the newest Node.js LTS and Python minor prepared on `deps/*` branches; a newer runner image and workarounds that can go; a failure opens an issue with a pull-request link per branch |
 
 ### CI tiers — never fails on a fresh template
 
@@ -866,8 +868,8 @@ Python 3.12–3.15). `pin-image.sh` stays on the Python line of your container;
 moving to a new minor is deliberate: `bash scripts/pin-image.sh python-X.Y.Z.R`.
 Dependabot follows the image to every newer build — minor and major too — as its
 own pull request; read the image's release notes before merging a new Python
-minor (the weekly *Image contract* run flags a Python minor that
-`docker/Dockerfile.prod` and `ci.yml` do not share).
+minor (CI then warns until `docker/Dockerfile.prod` is on the same minor:
+`bash scripts/set-python.sh X.Y`).
 
 **What the dev image provides:** `uv`/`uvx`, `pre-commit`, `watchfiles`, `git`,
 `gh`, `ssh`, `psql` 19 and `pg_dump`, `redis-cli`, GNU gettext
@@ -881,20 +883,22 @@ Django officially supports, read from the version classifiers Django publishes o
 newest Python released (Django 6.1 lists 3.12–3.15; a newer minor is not used until Django lists it). The dev image
 follows the same rule. Dependabot therefore proposes only Python **patch** updates
 (`3.15.1` → `3.15.2`) for `docker/Dockerfile.prod`; a new minor, or a release candidate of one,
-never arrives as a pull request. When Django adds support for a newer minor and the dev image has
-moved, the weekly *Image contract* run turns red, and you move on purpose with one command:
+never arrives as a pull request. The `FROM python` line of `docker/Dockerfile.prod` is the one place
+the minor is set: CI reads it from there. When Django adds support for a newer minor and the dev image has
+moved, CI warns, and you move on purpose with one command:
 `bash scripts/set-python.sh` (it picks the newest minor Django supports, resolves the image tag
-and digest, and updates `docker/Dockerfile.prod`, `ci.yml` and the README badge; `--check`
-shows the change without making it). It refuses a minor that Django does not list. The generated
+and digest, and updates `docker/Dockerfile.prod` and the README badge; `--check`
+shows the change without making it). It refuses a minor that Django does not list. In the template the
+weekly *Template upkeep* run makes this move itself and prepares it on a `deps/python-X.Y` branch. The generated
 project's mypy uses the interpreter it runs in, so no version is written into `pyproject.toml`.
 
 **Node.js is pinned for the git hooks only.** cspell and markdownlint need it; the app, the dev image
 and the production image have none. `default_language_version` in `.pre-commit-config.yaml` pins one exact LTS
 release, so the dev container, CI and every other machine run the same version. Dependabot cannot bump that
-line: every CI run warns when the pin is not an LTS release or its release line is close to end-of-life, and the
-weekly *Image contract* run of the template fails when a newer LTS exists. To bump, take the newest LTS
-`x.y.z` from [nodejs.org](https://nodejs.org/en/download), edit that one line, run `pre-commit run --all-files`
-and commit it.
+line: every CI run warns when the pin is not an LTS release or its release line is close to end-of-life. In the
+template the weekly *Template upkeep* run moves it to each new LTS release on a `deps/node-x.y.z` branch. In a
+project, bump it with `bash .github/scripts/check-node-pin.sh --update` (or take the newest LTS `x.y.z` from
+[nodejs.org](https://nodejs.org/en/download) and edit that one line), run `pre-commit run --all-files` and commit it.
 
 Every other pinned version (GitHub Actions, the production image's Python and
 uv, postgres/redis/mailpit, hook revisions) is tracked by Dependabot and
@@ -965,9 +969,9 @@ Celery containers; on your host the `.venv` folder stays empty.
 │   │   ├── release.yml               # template: vYYYY.MM.DD release; project: draft releases (release-draft.sh)
 │   │   ├── docker.yml                # publish + scan the production image
 │   │   ├── dockerhub-description.yml # README → Docker Hub
-│   │   └── image-contract.yml        # template only: weekly check against the dev image
+│   │   └── template-upkeep.yml       # template only: weekly upkeep of what Dependabot cannot update
 │   ├── rulesets/                     # importable rulesets: protect-main · protect-develop · protect-tags
-│   ├── scripts/                      # check-image-contract.sh
+│   ├── scripts/                      # CI checks + the template's weekly upkeep (check-*.sh, prepare-updates.sh)
 │   ├── ISSUE_TEMPLATE/ · CODEOWNERS · CODE_OF_CONDUCT.md · CONTRIBUTING.md · SECURITY.md · pull_request_template.md
 │   └── actionlint.yaml · dependabot.yml · labels.yml · release.yml
 ├── .vscode/launch.json · tasks.json  # debug configs + task shortcuts
@@ -1121,9 +1125,12 @@ The template is a project like any other: topic branch → pull request into
 - **No secrets, no variables:** the template publishes nothing, so its *Settings → Secrets and
   variables* pages stay empty and `PUBLISH_IMAGE` stays unset. Registry credentials belong
   to each project, never to the template.
-- **Image contract:** the weekly *Image contract* run compares the template with
-  the dev image. A red run means the image or the template moved on (for example a new Python
-  minor in the dev image); fix it with a topic branch, using `bash scripts/set-python.sh` for Python.
+- **Template upkeep:** nothing in the template is updated by hand. Dependabot covers every pin it
+  can read; the weekly *Template upkeep* run covers the rest. It prepares the newest Node.js LTS and
+  the Python minor of the dev image on `deps/*` branches, compares the template with the dev image,
+  and reports a newer runner image or a workaround that can go. A red run opens the issue *Template
+  upkeep needs attention* with one link per ready branch: open the pull request in the browser, let
+  CI check it, merge it.
 - **Releases:** each promotion to `main` that changes more than documentation
   publishes a calendar release (`vYYYY.MM.DD`) that projects record as their
   starting point. A push to `develop` creates nothing in the template. The

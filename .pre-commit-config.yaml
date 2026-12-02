@@ -10,9 +10,9 @@
 #  a pin, pre-commit uses whatever Node.js is on PATH (the CI runner's) or asks
 #  nodeenv for "latest", which can be a pre-release it cannot parse. Dependabot
 #  cannot bump that line: .github/scripts/check-node-pin.sh warns in CI when the
-#  pin nears end-of-life, and the weekly Image contract run fails (template)
-#  when a newer LTS exists. To bump: take the newest LTS x.y.z from
-#  https://nodejs.org/en/download, edit the line below, then run
+#  pin nears end-of-life. The template's weekly Template upkeep run moves it to
+#  each new LTS release on a deps/node-x.y.z branch. In a project, bump it with
+#  `bash .github/scripts/check-node-pin.sh --update`, then run
 #  `pre-commit run --all-files` and commit.
 #
 #  Install once, after `uv init` (all hook types in one go):
@@ -90,8 +90,10 @@ repos:
   # files (cspell.json, .markdownlint-cli2.jsonc, .hadolint.yaml, .github/actionlint.yaml, .github/zizmor.yml).
   # Not here: `docker compose config` (needs Docker, which the dev container does not have) and the online audits
   # of zizmor (they need a GitHub token), so a green commit is not a promise that Lint passes: CI stays the gate.
-  # actionlint and zizmor run at these revs in the Lint workflow too (check-tool-pins.sh compares them); hadolint,
-  # cspell and markdownlint are bundled with their pinned actions there, so those versions can differ slightly.
+  # CI runs these hooks too (the pre-commit job), so the revs below are the only place actionlint's version is set:
+  # lint.yml has no actionlint step. zizmor, hadolint, cspell and markdownlint also run in lint.yml through their
+  # pinned actions, each bundling its own release, so those versions can differ slightly from the hooks; Dependabot
+  # bumps both sides and CI runs both, so nothing needs to be kept equal by hand.
   - repo: https://github.com/streetsidesoftware/cspell-cli
     rev: v10.4.1
     hooks:
