@@ -75,7 +75,7 @@ repos:
 
   # Keeps uv.lock in sync whenever pyproject.toml changes.
   - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: 0.13.9
+    rev: 0.13.10
     hooks:
       - id: uv-lock
 
@@ -95,7 +95,7 @@ repos:
   # pinned actions, each bundling its own release, so those versions can differ slightly from the hooks; Dependabot
   # bumps both sides and CI runs both, so nothing needs to be kept equal by hand.
   - repo: https://github.com/streetsidesoftware/cspell-cli
-    rev: v10.4.1
+    rev: v10.5.0
     hooks:
       - id: cspell
 
