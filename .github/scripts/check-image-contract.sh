@@ -6,7 +6,8 @@
 #  (no image pull needed). Checked:
 #    * the PostgreSQL major: the image's client must equal the compose server,
 #      which CI's test job starts too (pg_dump refuses a newer server),
-#    * the Python minor: image, production Dockerfile and CI must agree,
+#    * the Python minor: image and production Dockerfile must agree (CI reads
+#      it from the production Dockerfile),
 #    * the dev image the compose file pulls (and that its python-X.Y tag matches),
 #    * every `pm*` shell alias the template mentions exists in the image,
 #    * the uv version of the image vs the production Dockerfile (warning only:
@@ -34,12 +35,9 @@ compose_pg="$(grep -oE '^[[:space:]]*image:[[:space:]]*postgres:[0-9]+' docker-c
 # ── Python ───────────────────────────────────────────────────
 image_py="$(grep -oE '^FROM python:[0-9]+\.[0-9]+' <<< "${dockerfile}" | head -1 | cut -d: -f2 || true)"
 prod_py="$(grep -oE '^FROM python:[0-9]+\.[0-9]+' docker/Dockerfile.prod | head -1 | cut -d: -f2 || true)"
-ci_py="$(grep -oE 'PYTHON_VERSION:[[:space:]]*"[0-9]+\.[0-9]+' .github/workflows/ci.yml | head -1 | grep -oE '[0-9]+\.[0-9]+$' || true)"
 [ -n "${image_py}" ] || fail "Could not read the Python version from the image's Dockerfile.dev."
 [ "${prod_py}" = "${image_py}" ] \
-  || fail "docker/Dockerfile.prod uses Python ${prod_py:-<none>} but the dev image runs ${image_py}."
-[ "${ci_py}" = "${image_py}" ] \
-  || fail "ci.yml PYTHON_VERSION is ${ci_py:-<none>} but the dev image runs ${image_py}."
+  || fail "docker/Dockerfile.prod uses Python ${prod_py:-<none>} but the dev image runs ${image_py} (the same run prepares the move on a deps/python-${image_py} branch once Django lists it)."
 
 # ── uv (informational) ───────────────────────────────────────
 image_uv="$(grep -oE '^FROM astral/uv:[0-9]+\.[0-9]+\.[0-9]+' <<< "${dockerfile}" | head -1 | grep -oE '[0-9.]+$' || true)"

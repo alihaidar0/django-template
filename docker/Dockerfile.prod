@@ -2,9 +2,14 @@
 # ============================================================
 #  docker/Dockerfile.prod — production image (Gunicorn)
 #
-#  Built and published by .github/workflows/docker.yml on every
-#  release (merge develop → main), and built + smoke-tested in CI
-#  on every develop push. Deployment-agnostic: runs on any container platform.
+#  Built and smoke-tested by CI (ci.yml → Production image) on every pull
+#  request; published by .github/workflows/docker.yml on a release only when
+#  the project opts in (PUBLISH_IMAGE). Deployment-agnostic: runs on any
+#  container platform.
+#
+#  The python FROM line below is the one place the Python minor is set: CI
+#  reads it from there, Dependabot bumps its patch, and a new minor is moved to
+#  with scripts/set-python.sh.
 #
 #    builder  pinned uv resolves the locked dependencies into /app/.venv
 #    runtime  slim Python + the venv + the code; non-root, no uv, no compilers

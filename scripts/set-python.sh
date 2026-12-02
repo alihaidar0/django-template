@@ -6,18 +6,20 @@
 #  supports (the version classifiers Django publishes on PyPI), never merely the
 #  newest Python released. Dependabot only proposes Python PATCH updates for
 #  docker/Dockerfile.prod; a new MINOR is a deliberate move made with this
-#  script, once the dev image (django-devcontainer) has moved too.
+#  script, once the dev image (django-devcontainer) has moved too. In the
+#  template the weekly Template upkeep run makes that move itself and prepares
+#  it on a branch; in a project, CI warns when the dev image moved and you run
+#  this script.
 #
 #  Usage: scripts/set-python.sh [X.Y] [--check]
 #    X.Y      the Python minor to move to; default: the newest minor Django lists
 #    --check  show what would change, change nothing
 #
-#  What it changes (the only places the minor is pinned):
+#  What it changes (the only places the minor is written):
 #    docker/Dockerfile.prod        FROM python:X.Y.Z-slim-<release>@sha256:…  (newest patch, digest resolved from the registry)
-#    .github/workflows/ci.yml      PYTHON_VERSION: "X.Y"
 #    README.md                     the Python badge
-#  The generated project's mypy `python_version` is read from the container's
-#  Python by scripts/init-django.sh, so it needs no edit.
+#  CI reads the minor from that FROM line, and the generated project's mypy
+#  uses the interpreter it runs in, so neither needs an edit.
 #
 #  Refuses a minor that Django does not list. Needs curl, python3 and network
 #  access to PyPI and Docker Hub; commit the result on a topic branch.
@@ -26,7 +28,6 @@ set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 dockerfile="$root/docker/Dockerfile.prod"
-ci="$root/.github/workflows/ci.yml"
 readme="$root/README.md"
 
 minor="" check=0
@@ -98,14 +99,13 @@ if [[ "$check" -eq 1 ]]; then
 fi
 
 sed -i -E "s#^FROM python:[^ ]+ AS base#FROM python:${tag}@${digest} AS base#" "$dockerfile"
-sed -i -E "s#^([[:space:]]*PYTHON_VERSION:[[:space:]]*)\"[0-9]+\.[0-9]+\"#\1\"${minor}\"#" "$ci"
 sed -i -E "s#badge/python-[0-9]+\.[0-9]+-blue#badge/python-${minor}-blue#" "$readme"
 
 grep -qF "python:${tag}@${digest}" "$dockerfile" || { echo "The FROM python line was not updated." >&2; exit 1; }
 
 echo ""
-echo "Updated docker/Dockerfile.prod, .github/workflows/ci.yml and the README badge to Python ${minor}."
+echo "Updated docker/Dockerfile.prod and the README badge to Python ${minor} (CI reads the minor from Dockerfile.prod)."
 echo ""
 echo "Next steps:"
-echo "  - The dev image must be on Python ${minor} too: the weekly Image contract check compares them."
-echo "  - Commit on a topic branch (build: move the production image to Python ${minor}) and open a pull request."
+echo "  - The dev image must be on Python ${minor} too (CI warns when they differ)."
+echo "  - Commit on a topic branch (build(deps): move the production image to Python ${minor}) and open a pull request."

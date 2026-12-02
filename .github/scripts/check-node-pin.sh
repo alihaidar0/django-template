@@ -8,17 +8,27 @@
 #  so this check watches it against nodejs.org:
 #    * the pin must be a published release and an LTS one,
 #    * its release line must not be end-of-life, nor within 90 days of it,
-#    * --strict only: the pin must be the newest LTS release (the weekly
-#      template run; a project gets the warnings above, never a failure).
+#    * --strict only: the pin must be the newest LTS release (a project gets
+#      the warnings above, never a failure).
 #
 #  Without --strict every finding is a warning and the script exits 0, even
 #  when nodejs.org cannot be reached, so CI never fails because of it.
+#
+#  --update writes the newest LTS release (and its codename and end-of-life
+#  date in the comment) into .pre-commit-config.yaml and changes nothing else;
+#  the weekly Template upkeep run commits the result to a branch.
 #  Run from the repository root; needs curl, jq and GNU date (runners have them).
 # =============================================================
 set -euo pipefail
 
 strict=false
-[ "${1:-}" = "--strict" ] && strict=true
+update=false
+case "${1:-}" in
+  "") ;;
+  --strict) strict=true ;;
+  --update) strict=true; update=true ;;
+  *) echo "Usage: $0 [--strict | --update]" >&2; exit 2 ;;
+esac
 
 status=0
 findings=0
@@ -51,6 +61,21 @@ fi
 # line can be published later than the newest line's first release).
 latest="$(jq -r '[.[] | select(.lts != false) | .version | ltrimstr("v") | split(".") | map(tonumber)]
   | sort | last | join(".")' <<< "${index}")"
+
+if "${update}"; then
+  if [ "${pin}" = "${latest}" ]; then
+    echo "Node.js ${pin} is the newest LTS release: nothing to update."
+    exit 0
+  fi
+  codename="$(jq -r --arg v "v${latest}" '.[] | select(.version == $v) | .lts' <<< "${index}")"
+  until="$(jq -r --arg l "v${latest%%.*}" '.[$l].end // empty' <<< "${schedule}")"
+  comment="# LTS \"${codename}\"${until:+, supported until ${until}}"
+  sed -i -E "s/^([[:space:]]+node:[[:space:]]*)[0-9]+\.[0-9]+\.[0-9]+.*$/\1${latest}   ${comment}/" .pre-commit-config.yaml
+  grep -qE "^[[:space:]]+node:[[:space:]]*${latest//./\\.}[[:space:]]" .pre-commit-config.yaml \
+    || { echo "::error::Could not write Node.js ${latest} into .pre-commit-config.yaml."; exit 1; }
+  echo "Moved the Node.js pin of the git hooks from ${pin} to ${latest} (${comment#\# })."
+  exit 0
+fi
 
 jq -e --arg v "v${pin}" 'any(.[]; .version == $v)' <<< "${index}" > /dev/null \
   || problem "Node.js ${pin} is not a published release; set a real x.y.z (newest LTS: ${latest})."
