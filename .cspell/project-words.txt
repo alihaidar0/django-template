@@ -72,6 +72,8 @@ maxmemory
 noinput
 noreload
 publickey
+rawfile
+slurpfile
 sshkey
 sslmode
 tolower
