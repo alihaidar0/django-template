@@ -59,7 +59,7 @@ repos:
         args: [--branch, main, --branch, develop]
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.6
+    rev: v0.17.7
     hooks:
       - id: ruff-check
         args: [--fix, --output-format=full]
@@ -75,7 +75,7 @@ repos:
 
   # Keeps uv.lock in sync whenever pyproject.toml changes.
   - repo: https://github.com/astral-sh/uv-pre-commit
-    rev: 0.13.13
+    rev: 0.13.15
     hooks:
       - id: uv-lock
 
@@ -95,7 +95,7 @@ repos:
   # pinned actions, each bundling its own release, so those versions can differ slightly from the hooks; Dependabot
   # bumps both sides and CI runs both, so nothing needs to be kept equal by hand.
   - repo: https://github.com/streetsidesoftware/cspell-cli
-    rev: v10.5.0
+    rev: v10.7.0
     hooks:
       - id: cspell
 
@@ -121,7 +121,7 @@ repos:
         args: [--persona=regular, --offline, --no-progress]
 
   - repo: https://github.com/AleksaC/hadolint-py
-    rev: v2.15.1
+    rev: v2.16.1
     hooks:
       - id: hadolint
 
